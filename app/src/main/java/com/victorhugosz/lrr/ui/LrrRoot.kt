@@ -250,12 +250,13 @@ private fun LrrContent(model: MainViewModel, persisted: LocalStoreState) {
         )
     }
 
-    private fun LrrDestination.navGlyph(): String = when (this) {
-        LrrDestination.CHAT -> "⌂"
-        LrrDestination.MODELS -> "▤"
-        LrrDestination.SETTINGS -> "⚙"
-        LrrDestination.DIAGNOSTICS -> "◇"
-    }
+}
+
+private fun LrrDestination.navGlyph(): String = when (this) {
+    LrrDestination.CHAT -> "⌂"
+    LrrDestination.MODELS -> "▤"
+    LrrDestination.SETTINGS -> "⚙"
+    LrrDestination.DIAGNOSTICS -> "◇"
 }
 
 @Composable
