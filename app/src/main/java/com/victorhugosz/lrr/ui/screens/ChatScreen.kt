@@ -1,6 +1,12 @@
 package com.victorhugosz.lrr.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.expandVertically
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -10,22 +16,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.expandVertically
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,9 +40,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.victorhugosz.lrr.data.AppData
@@ -63,6 +71,7 @@ fun ChatScreen(
 ) {
     val selectedModel = data.models.firstOrNull { it.id == data.settings.selectedModelId }
     val chat = data.chats.firstOrNull { it.id == currentChatId }
+    val messages = chat?.messages.orEmpty()
     val listState = rememberLazyListState()
     var draft by remember(currentChatId) { mutableStateOf("") }
     val clipboard = LocalClipboardManager.current
@@ -71,70 +80,65 @@ fun ChatScreen(
 
     Column(modifier = modifier.fillMaxSize()) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            OutlinedButton(onClick = onNewChat) { Text("Nueva") }
-            OutlinedButton(onClick = onShowHistory) { Text("Historial") }
-            Spacer(Modifier.weight(1f))
-            if (selectedModel != null &&
-                (engine.status == EngineState.Status.EMPTY || engine.status == EngineState.Status.ERROR) &&
-                engine.backend == null
-            ) {
-                Button(onClick = onLoadModel) { Text("Cargar modelo") }
-            }
-            if (selectedModel != null && engine.backend != null &&
-                engine.status != EngineState.Status.GENERATING &&
-                engine.status != EngineState.Status.LOADING
-            ) {
-                OutlinedButton(onClick = onUnloadModel) { Text("Descargar de memoria") }
+            Text(
+                text = chat?.title ?: "Nueva conversación",
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+            TextButton(onClick = onShowHistory) { Text("Historial") }
+            TextButton(onClick = onNewChat) {
+                Text("+", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
             }
         }
 
-        if (selectedModel == null) {
-            EmptyChat(
-                title = "Tu espacio de conversación local",
-                detail = "Importa un modelo .litertlm para iniciar inferencias en este dispositivo, sin enviar mensajes a servidores.",
-            )
-        } else if (chat == null || chat.messages.isEmpty()) {
-            EmptyChat(
-                title = selectedModel.displayName,
-                detail = when (engine.status) {
-                    EngineState.Status.READY -> "Runtime preparado · ${engine.backend}. Escribe un mensaje para empezar."
-                    EngineState.Status.LOADING -> "Inicializando LiteRT-LM en segundo plano…"
-                    EngineState.Status.ERROR -> engine.detail ?: "No se pudo iniciar el modelo. Revisa el backend o el archivo."
-                    else -> "Carga el runtime para comprobar la compatibilidad real del modelo."
+        if (selectedModel != null && engine.status != EngineState.Status.EMPTY) {
+            EngineStatusLine(engine = engine, onLoadModel = onLoadModel, onUnloadModel = onUnloadModel)
+        }
+
+        if (messages.isEmpty()) {
+            EmptyConversation(
+                modelName = selectedModel?.displayName,
+                ready = engine.status == EngineState.Status.READY,
+                onSuggestion = { suggestion ->
+                    if (selectedModel != null && !isBusy) onSend(suggestion)
                 },
+                onLoadModel = onLoadModel,
             )
         } else {
-            val messages = chat.messages
             LaunchedEffect(messages.size, streamingText) {
-                val layout = listState.layoutInfo
-                val lastVisible = layout.visibleItemsInfo.lastOrNull()?.index ?: 0
-                val nearBottom = layout.totalItemsCount == 0 || lastVisible >= layout.totalItemsCount - 2
-                if (nearBottom && layout.totalItemsCount > 0) {
-                    listState.animateScrollToItem(layout.totalItemsCount - 1)
+                val info = listState.layoutInfo
+                val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+                val isNearBottom = info.totalItemsCount == 0 || lastVisible >= info.totalItemsCount - 2
+                if (isNearBottom && info.totalItemsCount > 0) {
+                    listState.animateScrollToItem(info.totalItemsCount - 1)
                 }
             }
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 state = listState,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                    start = 18.dp,
+                    end = 18.dp,
+                    top = 14.dp,
+                    bottom = 22.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 itemsIndexed(messages, key = { _, message -> message.id }) { index, message ->
-                    val content = if (message.id == messages.lastOrNull()?.id &&
-                        message.role == "assistant" && isGenerating
-                    ) streamingText else message.text
-                    AnimatedVisibility(
-                        visible = true,
-                        enter = fadeIn() + expandVertically(),
-                    ) {
-                        MessageBubble(
+                    val isLastAssistant = index == messages.lastIndex && message.role == "assistant"
+                    val content = if (isLastAssistant && isGenerating) streamingText else message.text
+                    AnimatedVisibility(visible = true, enter = fadeIn() + expandVertically()) {
+                        MessageRow(
                             message = message,
                             content = content,
-                            isGenerating = isGenerating && message.role == "assistant" && index == messages.lastIndex,
-                            showRetry = message.role == "assistant" && index == messages.lastIndex && !isGenerating,
+                            isGenerating = isGenerating && isLastAssistant,
+                            showRetry = isLastAssistant && !isGenerating,
                             onCopy = { clipboard.setText(AnnotatedString(content)) },
                             onRetry = onRetry,
                         )
@@ -145,75 +149,214 @@ fun ChatScreen(
 
         if (engine.status == EngineState.Status.LOADING || isGenerating) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(modifier = Modifier.height(18.dp), strokeWidth = 2.dp)
+                    if (isGenerating) {
+                        GeneratingMark()
+                    } else {
+                        CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp)
+                    }
                     Text(
-                        if (isGenerating) "  Generando respuesta…" else "  Cargando modelo…",
+                        text = if (isGenerating) "  LRR está pensando…" else "  Preparando modelo local…",
                         style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                if (isGenerating) OutlinedButton(onClick = onStop) { Text("Detener") }
+                if (isGenerating) TextButton(onClick = onStop) { Text("Detener") }
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.Bottom,
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(26.dp),
+            shadowElevation = 6.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 14.dp, top = 7.dp, bottom = 8.dp)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(26.dp)),
         ) {
-            OutlinedTextField(
-                value = draft,
-                onValueChange = { draft = it },
-                modifier = Modifier.weight(1f),
-                enabled = selectedModel != null && !isBusy,
-                placeholder = { Text("Escribe tu mensaje…") },
-                minLines = 1,
-                maxLines = 5,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = {
-                    if (draft.isNotBlank() && !isBusy) {
-                        onSend(draft)
-                        draft = ""
-                    }
-                }),
-            )
-            Button(
-                enabled = selectedModel != null && !isBusy && draft.isNotBlank(),
-                onClick = {
-                    onSend(draft)
-                    draft = ""
-                },
-                modifier = Modifier.padding(bottom = 4.dp),
-            ) { Text("Enviar") }
+            Column(modifier = Modifier.padding(horizontal = 15.dp, vertical = 11.dp)) {
+                BasicTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    enabled = selectedModel != null && !isBusy,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                    textStyle = TextStyle(
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = MaterialTheme.typography.bodyLarge.fontSize,
+                        lineHeight = MaterialTheme.typography.bodyLarge.lineHeight,
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    minLines = 1,
+                    maxLines = 5,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = {
+                        if (draft.isNotBlank() && selectedModel != null && !isBusy) {
+                            onSend(draft)
+                            draft = ""
+                        }
+                    }),
+                    decorationBox = { innerTextField ->
+                        Box {
+                            if (draft.isEmpty()) {
+                                Text(
+                                    text = if (selectedModel == null) "Importa un modelo para empezar…" else "Pregunta lo que quieras…",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                )
+                            }
+                            innerTextField()
+                        }
+                    },
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = if (engine.backend != null) "En el dispositivo · ${engine.backend}" else "Privado · sin conexión",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    val canSend = selectedModel != null && draft.isNotBlank() && !isBusy
+                    ActionButton(
+                        symbol = if (isGenerating) "■" else "↑",
+                        description = if (isGenerating) "Detener generación" else "Enviar mensaje",
+                        enabled = isGenerating || canSend,
+                        onClick = {
+                            if (isGenerating) onStop() else {
+                                onSend(draft)
+                                draft = ""
+                            }
+                        },
+                    )
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun ColumnScope.EmptyChat(title: String, detail: String) {
-    Surface(
-        modifier = Modifier.weight(1f).fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surface,
-        shape = MaterialTheme.shapes.large,
+private fun EngineStatusLine(engine: EngineState, onLoadModel: () -> Unit, onUnloadModel: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 19.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
-        Column(
-            modifier = Modifier.padding(28.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.Start,
-        ) {
-            Text(title, style = MaterialTheme.typography.headlineSmall)
-            Spacer(Modifier.height(8.dp))
-            Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Surface(
+            color = when (engine.status) {
+                EngineState.Status.READY, EngineState.Status.GENERATING -> androidx.compose.ui.graphics.Color(0xFF56C79A)
+                EngineState.Status.ERROR -> MaterialTheme.colorScheme.error
+                else -> MaterialTheme.colorScheme.outline
+            },
+            shape = CircleShape,
+            modifier = Modifier.size(7.dp),
+        ) {}
+        Text(
+            text = when (engine.status) {
+                EngineState.Status.READY -> "Modelo listo · ${engine.backend}"
+                EngineState.Status.GENERATING -> "Generando · ${engine.backend}"
+                EngineState.Status.LOADING -> "Cargando modelo"
+                EngineState.Status.ERROR -> "Error del runtime"
+                EngineState.Status.EMPTY -> "Sin modelo cargado"
+            },
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        when (engine.status) {
+            EngineState.Status.READY -> TextButton(onClick = onUnloadModel) { Text("Descargar") }
+            EngineState.Status.EMPTY, EngineState.Status.ERROR -> TextButton(onClick = onLoadModel) { Text("Cargar") }
+            else -> Unit
         }
     }
 }
 
 @Composable
-private fun MessageBubble(
+private fun ColumnScope.EmptyConversation(
+    modelName: String?,
+    ready: Boolean,
+    onSuggestion: (String) -> Unit,
+    onLoadModel: () -> Unit,
+) {
+    Column(
+        modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 25.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Surface(
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+            shape = CircleShape,
+            modifier = Modifier.size(68.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    "L",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+        Spacer(Modifier.height(20.dp))
+        Text(
+            text = if (modelName == null) "Tu IA. En tu dispositivo." else "¿En qué puedo ayudarte?",
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        Spacer(Modifier.height(7.dp))
+        Text(
+            text = when {
+                modelName == null -> "Importa un modelo LiteRT-LM desde la sección Modelos para comenzar."
+                ready -> "Conversación privada, ejecutada localmente con $modelName."
+                else -> "Tu modelo se ejecutará localmente. Cárgalo para iniciar."
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (modelName != null && !ready) {
+            Spacer(Modifier.height(13.dp))
+            Button(onClick = onLoadModel) { Text("Cargar modelo") }
+        }
+        if (ready) {
+            Spacer(Modifier.height(25.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                listOf(
+                    "Resume un tema complejo con claridad",
+                    "Ayúdame a redactar una idea",
+                    "Explícame cómo funciona una red neuronal",
+                ).forEach { prompt ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSuggestion(prompt) }
+                            .border(
+                                1.dp,
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                                RoundedCornerShape(16.dp),
+                            ),
+                    ) {
+                        Text(
+                            prompt,
+                            modifier = Modifier.padding(horizontal = 15.dp, vertical = 12.dp),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MessageRow(
     message: ChatMessage,
     content: String,
     isGenerating: Boolean,
@@ -222,31 +365,82 @@ private fun MessageBubble(
     onRetry: () -> Unit,
 ) {
     val isUser = message.role == "user"
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isUser) MaterialTheme.colorScheme.surfaceVariant
-            else MaterialTheme.colorScheme.surface,
-        ),
-    ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
-            Text(
-                if (isUser) "TÚ" else "LRR",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            Spacer(Modifier.height(6.dp))
+    if (isUser) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 22.dp, bottomEnd = 7.dp),
+                modifier = Modifier.widthIn(max = 330.dp),
+            ) {
+                SelectionContainer {
+                    Text(
+                        content,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
+            }
+        }
+    } else {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+                    shape = CircleShape,
+                    modifier = Modifier.size(27.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text("L", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Text("LRR", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            }
+            Spacer(Modifier.height(8.dp))
             if (content.isEmpty() && isGenerating) {
-                CircularProgressIndicator(modifier = Modifier.height(18.dp), strokeWidth = 2.dp)
+                GeneratingMark()
             } else {
                 MarkdownText(content)
             }
-            if (!isUser && (content.isNotEmpty() || showRetry)) {
-                Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+            if (content.isNotEmpty() || showRetry) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 5.dp)) {
                     if (content.isNotEmpty()) TextButton(onClick = onCopy) { Text("Copiar") }
                     if (showRetry) TextButton(onClick = onRetry) { Text("Reintentar") }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun GeneratingMark() {
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        repeat(3) { index ->
+            Surface(
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f + index * 0.15f),
+                shape = CircleShape,
+                modifier = Modifier.size(6.dp),
+            ) {}
+        }
+    }
+}
+
+@Composable
+private fun ActionButton(symbol: String, description: String, enabled: Boolean, onClick: () -> Unit) {
+    Surface(
+        color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+        shape = CircleShape,
+        modifier = Modifier
+            .size(38.dp)
+            .clickable(enabled = enabled, onClick = onClick)
+            .semantics { contentDescription = description },
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                symbol,
+                color = if (enabled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
         }
     }
 }
@@ -270,14 +464,14 @@ private fun MarkdownText(text: String) {
         parts.forEach { (isCode, value) ->
             if (isCode) {
                 Surface(
-                    color = MaterialTheme.colorScheme.background,
-                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     SelectionContainer {
                         Text(
                             value,
-                            modifier = Modifier.padding(12.dp),
+                            modifier = Modifier.padding(14.dp),
                             fontFamily = FontFamily.Monospace,
                             style = MaterialTheme.typography.bodySmall,
                         )
@@ -286,9 +480,11 @@ private fun MarkdownText(text: String) {
             } else {
                 SelectionContainer {
                     Text(
-                        value.replace(Regex("^#{1,6}\\s+", RegexOption.MULTILINE), "")
+                        value
+                            .replace(Regex("^#{1,6}\\s+", RegexOption.MULTILINE), "")
                             .replace(Regex("^[-*]\\s+", RegexOption.MULTILINE), "• "),
                         style = MaterialTheme.typography.bodyLarge,
+                        lineHeight = MaterialTheme.typography.bodyLarge.lineHeight,
                     )
                 }
             }

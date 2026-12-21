@@ -9,21 +9,20 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -37,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.victorhugosz.lrr.chat.MainViewModel
@@ -72,7 +72,35 @@ private fun LrrContent(model: MainViewModel, persisted: LocalStoreState) {
         onResult = { uri -> if (uri != null) model.importModel(uri) },
     )
 
-    Scaffold(containerColor = Color.Transparent) { padding ->
+    val selectedModel = persisted.data.models.firstOrNull {
+        it.id == persisted.data.settings.selectedModelId
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        bottomBar = {
+            NavigationBar(
+                containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                tonalElevation = 0.dp,
+            ) {
+                LrrDestination.entries.forEach { item ->
+                    NavigationBarItem(
+                        selected = destination == item,
+                        onClick = { destination = item },
+                        icon = {
+                            Text(
+                                text = item.navGlyph(),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        },
+                        label = { Text(item.title) },
+                        alwaysShowLabel = true,
+                    )
+                }
+            }
+        },
+    ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -80,52 +108,57 @@ private fun LrrContent(model: MainViewModel, persisted: LocalStoreState) {
                     Brush.verticalGradient(
                         listOf(
                             MaterialTheme.colorScheme.background,
-                            MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+                            MaterialTheme.colorScheme.surface.copy(alpha = 0.32f),
                             MaterialTheme.colorScheme.background,
                         ),
                     ),
                 )
-                .padding(padding)
-                .padding(horizontal = 18.dp),
+                .padding(padding),
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 18.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Column {
-                    Text("LRR", style = MaterialTheme.typography.headlineMedium)
+                Surface(
+                    color = MaterialTheme.colorScheme.primary,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.width(38.dp).height(38.dp),
+                ) {
+                    androidx.compose.foundation.layout.Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
+                        Text("L", color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("LRR", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(
-                        text = "LITERT-LM · LOCAL",
+                        "ASISTENTE LOCAL",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                }
-                val selected = persisted.data.models.firstOrNull {
-                    it.id == persisted.data.settings.selectedModelId
                 }
                 Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
-                    Text(selected?.displayName ?: "Sin modelo", style = MaterialTheme.typography.labelLarge)
                     Text(
-                        text = engine.backend?.let { "$it · ${engine.status.label()}" }
-                            ?: engine.status.label(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        selectedModel?.displayName ?: "Sin modelo",
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
                     )
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                LrrDestination.entries.forEach { item ->
-                    if (destination == item) {
-                        Button(onClick = { destination = item }) {
-                            Text(item.title)
-                        }
-                    } else {
-                        OutlinedButton(onClick = { destination = item }) {
-                            Text(item.title)
-                        }
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Surface(
+                            color = when (engine.status) {
+                                com.victorhugosz.lrr.engine.EngineState.Status.READY,
+                                com.victorhugosz.lrr.engine.EngineState.Status.GENERATING -> Color(0xFF53C79A)
+                                com.victorhugosz.lrr.engine.EngineState.Status.ERROR -> MaterialTheme.colorScheme.error
+                                else -> MaterialTheme.colorScheme.outline
+                            },
+                            shape = CircleShape,
+                            modifier = Modifier.width(6.dp).height(6.dp),
+                        ) {}
+                        Text(
+                            text = " ${engine.backend ?: engine.status.label()}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }
@@ -136,8 +169,8 @@ private fun LrrContent(model: MainViewModel, persisted: LocalStoreState) {
                     targetState = destination,
                     modifier = Modifier.weight(1f),
                     transitionSpec = {
-                        (fadeIn() + slideInHorizontally { it / 12 })
-                            .togetherWith(fadeOut() + slideOutHorizontally { -it / 12 })
+                        (fadeIn() + slideInHorizontally { it / 16 })
+                            .togetherWith(fadeOut() + slideOutHorizontally { -it / 16 })
                     },
                     label = "lrr_destination",
                 ) { activeDestination ->
@@ -174,35 +207,29 @@ private fun LrrContent(model: MainViewModel, persisted: LocalStoreState) {
                         )
                         LrrDestination.DIAGNOSTICS -> DiagnosticsScreen(
                             engine = engine,
-                            modelName = persisted.data.models.firstOrNull {
-                                it.id == persisted.data.settings.selectedModelId
-                            }?.displayName,
+                            modelName = selectedModel?.displayName,
                             storageError = persisted.error,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
                 }
             }
-            Spacer(Modifier.width(1.dp))
-            if (persisted.error != null) {
-                Text(
-                    text = persisted.error.orEmpty(),
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(vertical = 8.dp),
-                )
-            }
-            if (error != null) {
+            if (persisted.error != null || error != null) {
                 Surface(
                     color = MaterialTheme.colorScheme.errorContainer,
                     shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                     ) {
-                        Text(error.orEmpty(), modifier = Modifier.weight(1f))
-                        TextButton(onClick = model::clearError) { Text("Cerrar") }
+                        Text(
+                            (error ?: persisted.error).orEmpty(),
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        if (error != null) TextButton(onClick = model::clearError) { Text("Cerrar") }
                     }
                 }
             }
@@ -221,6 +248,13 @@ private fun LrrContent(model: MainViewModel, persisted: LocalStoreState) {
             onRename = model::renameChat,
             onDelete = model::deleteChat,
         )
+    }
+
+    private fun LrrDestination.navGlyph(): String = when (this) {
+        LrrDestination.CHAT -> "⌂"
+        LrrDestination.MODELS -> "▤"
+        LrrDestination.SETTINGS -> "⚙"
+        LrrDestination.DIAGNOSTICS -> "◇"
     }
 }
 

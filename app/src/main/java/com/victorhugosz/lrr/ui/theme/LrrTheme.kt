@@ -1,24 +1,26 @@
 package com.victorhugosz.lrr.ui.theme
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
-import androidx.compose.material3.Shapes
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 private val LrrColors = darkColorScheme(
-    primary = Color(0xFFB7C7FF),
-    onPrimary = Color(0xFF142B60),
-    secondary = Color(0xFFB9C8E8),
-    background = Color(0xFF0D1118),
-    surface = Color(0xFF151B24),
-    surfaceVariant = Color(0xFF222A36),
-    onBackground = Color(0xFFE1E7F0),
-    onSurface = Color(0xFFE1E7F0),
-    onSurfaceVariant = Color(0xFFBAC4D3),
+    primary = Color(0xFFB9A6FF),
+    onPrimary = Color(0xFF21134E),
+    secondary = Color(0xFFB7C8D8),
+    background = Color(0xFF111214),
+    surface = Color(0xFF191A1D),
+    surfaceVariant = Color(0xFF292A2E),
+    onBackground = Color(0xFFF1F0F5),
+    onSurface = Color(0xFFF1F0F5),
+    onSurfaceVariant = Color(0xFFB5B5BE),
+    outline = Color(0xFF5C5D65),
+    outlineVariant = Color(0xFF3B3C42),
     error = Color(0xFFFFB4AB),
 )
 
