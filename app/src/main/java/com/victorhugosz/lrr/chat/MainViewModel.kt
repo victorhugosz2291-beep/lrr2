@@ -260,7 +260,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun updateSettings(settings: AppSettings) {
         viewModelScope.launch {
             if (settings.topK <= 0 || settings.topP !in 0f..1f ||
-                settings.temperature < 0f || settings.maxOutputTokens <= 0
+                !settings.temperature.isFinite() || settings.temperature < 0f ||
+                settings.maxOutputTokens <= 0
             ) {
                 mutableError.value = "Revisa los parámetros de generación: Top-K y tokens deben ser positivos, Top-P entre 0 y 1 y temperatura no negativa."
                 return@launch
