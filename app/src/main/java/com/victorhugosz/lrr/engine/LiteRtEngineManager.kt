@@ -74,20 +74,35 @@ class LiteRtEngineManager(context: Context, private val importer: ModelImporter)
             ) {
                 loadModelLocked(model, settings.backend)
             }
-            val tokensInConversation = conversation?.getTokenCount() ?: 0
-            val contextWouldOverflow = contextLimitTokens?.let { limit ->
-                tokensInConversation + estimatedTokens(prompt) + settings.maxOutputTokens > limit
-            } ?: false
-            if (
-                activeChatId != chatId ||
-                conversation == null ||
-                activeSettings != settings ||
-                contextWouldOverflow
-            ) {
-                conversation?.close()
-                conversation = createConversation(precedingMessages, prompt, settings)
-                activeChatId = chatId
-                activeSettings = settings
+            try {
+                val tokensInConversation = conversation?.getTokenCount() ?: 0
+                val contextWouldOverflow = contextLimitTokens?.let { limit ->
+                    tokensInConversation + estimatedTokens(prompt) + settings.maxOutputTokens > limit
+                } ?: false
+                if (
+                    activeChatId != chatId ||
+                    conversation == null ||
+                    activeSettings != settings ||
+                    contextWouldOverflow
+                ) {
+                    conversation?.close()
+                    conversation = null
+                    activeChatId = null
+                    val nextConversation = createConversation(precedingMessages, prompt, settings)
+                    conversation = nextConversation
+                    activeChatId = chatId
+                    activeSettings = settings
+                }
+            } catch (error: Exception) {
+                mutableState.value = EngineState(
+                    status = EngineState.Status.ERROR,
+                    modelId = model.id,
+                    backend = backendName,
+                    detail = error.message ?: "No se pudo preparar la conversación local.",
+                    contextLimitTokens = contextLimitTokens,
+                    modelBackends = modelBackends,
+                )
+                throw error
             }
             mutableState.value = EngineState(
                 status = EngineState.Status.GENERATING,
@@ -159,6 +174,13 @@ class LiteRtEngineManager(context: Context, private val importer: ModelImporter)
         )
         val file = importer.fileFor(model)
         check(file.isFile && file.canRead()) { "El archivo del modelo ya no está disponible." }
+        val cacheDirectory = File(appContext.cacheDir, "litert")
+        if (!cacheDirectory.exists() && !cacheDirectory.mkdirs()) {
+            throw IllegalStateException("No se pudo crear el directorio de caché LiteRT-LM.")
+        }
+        check(cacheDirectory.isDirectory && cacheDirectory.canWrite()) {
+            "El directorio de caché LiteRT-LM no tiene permisos de escritura."
+        }
 
         val backends = when (requestedBackend) {
             "GPU" -> listOf(Backend.GPU())
@@ -171,7 +193,7 @@ class LiteRtEngineManager(context: Context, private val importer: ModelImporter)
                 EngineConfig(
                     modelPath = file.absolutePath,
                     backend = backend,
-                    cacheDir = File(appContext.cacheDir, "litert").absolutePath,
+                    cacheDir = cacheDirectory.absolutePath,
                 ),
             )
             try {
@@ -280,7 +302,12 @@ class LiteRtEngineManager(context: Context, private val importer: ModelImporter)
                     maxOutputToken = settings.maxOutputTokens,
                 ),
             ) ?: error("No se pudo crear una conversación LiteRT-LM.")
-            val inputTokenCount = candidate.getTokenCount() + estimatedTokens(prompt)
+            val inputTokenCount = try {
+                candidate.getTokenCount() + estimatedTokens(prompt)
+            } catch (error: Exception) {
+                candidate.close()
+                throw error
+            }
             val limit = contextLimitTokens
             if (limit == null || inputTokenCount + settings.maxOutputTokens <= limit) return candidate
             candidate.close()
