@@ -1,12 +1,13 @@
 package com.victorhugosz.lrr.diagnostics
 
 import android.os.Build
+import android.app.ActivityManager
+import android.os.StatFs
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -16,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.victorhugosz.lrr.BuildConfig
 import com.victorhugosz.lrr.engine.EngineState
@@ -27,6 +29,14 @@ fun DiagnosticsScreen(
     storageError: String?,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
+    val activityManager = context.getSystemService(ActivityManager::class.java)
+    val memoryInfo = ActivityManager.MemoryInfo().also(activityManager::getMemoryInfo)
+    val storage = StatFs(context.filesDir.absolutePath)
+    val storageAvailable = storage.availableBytes
+    val storageTotal = storage.totalBytes
+    val ramAvailable = memoryInfo.availMem
+    val ramTotal = memoryInfo.totalMem
     Column(
         modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -36,6 +46,11 @@ fun DiagnosticsScreen(
         DiagnosticCard("Android", "API ${Build.VERSION.SDK_INT} · ${Build.VERSION.RELEASE}")
         DiagnosticCard("Aplicación", "LRR ${BuildConfig.VERSION_NAME}")
         DiagnosticCard("LiteRT-LM SDK", BuildConfig.LITERT_LM_VERSION)
+        DiagnosticCard("RAM disponible", "${formatBytes(ramAvailable)} / ${formatBytes(ramTotal)}")
+        DiagnosticCard(
+            "Almacenamiento disponible",
+            "${formatBytes(storageAvailable)} / ${formatBytes(storageTotal)}",
+        )
         DiagnosticCard("Modelo seleccionado", modelName ?: "Ninguno")
         DiagnosticCard(
             "Backends declarados por el modelo",
@@ -73,4 +88,10 @@ private fun DiagnosticCard(title: String, value: String) {
             Text(value, style = MaterialTheme.typography.bodyMedium)
         }
     }
+}
+
+private fun formatBytes(bytes: Long): String = when {
+    bytes >= 1_000_000_000 -> String.format(java.util.Locale.US, "%.2f GB", bytes / 1_000_000_000.0)
+    bytes >= 1_000_000 -> String.format(java.util.Locale.US, "%.1f MB", bytes / 1_000_000.0)
+    else -> "$bytes B"
 }

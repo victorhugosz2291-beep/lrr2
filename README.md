@@ -15,6 +15,8 @@ LRR es una aplicación Android nativa para importar modelos `.litertlm` y ejecut
 3. Selecciona el modelo y abre **Chat**. Pulsa **Cargar modelo** para verificarlo con el runtime o envía un mensaje para inicializarlo automáticamente.
 4. En **Ajustes** puedes seleccionar backend, modo, tema, temperatura, Top-K, Top-P, límite de salida, semilla e instrucciones del sistema.
 
+Al restaurar la aplicación, LRR intenta cargar automáticamente el modelo seleccionado o predeterminado en segundo plano. El estado visible distingue archivo disponible, carga, runtime preparado, generación y errores de inicialización o inferencia.
+
 La extensión del archivo no certifica compatibilidad: la ficha queda verificada solo tras una inicialización correcta de LiteRT-LM. Automático intenta inicializar GPU y recurre a CPU si falla; la interfaz muestra el backend cuya inicialización tuvo éxito. Una selección manual que falla informa el error, sin cambiar silenciosamente de backend.
 
 Conversaciones, ajustes y modelos se conservan localmente. Cuando LiteRT-LM entrega el límite de contexto del modelo, LRR estima el presupuesto antes de reconstruir una conversación y verifica el uso real con `Conversation.getTokenCount()`, reservando espacio para la solicitud y la respuesta. Si el runtime no expone ese límite, LRR limita el contexto restaurado a los 40 mensajes más recientes y reporta errores de ejecución; el historial completo permanece guardado.

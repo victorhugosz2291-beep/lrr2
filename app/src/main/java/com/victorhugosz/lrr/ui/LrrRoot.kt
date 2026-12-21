@@ -2,6 +2,13 @@ package com.victorhugosz.lrr.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -28,6 +35,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.victorhugosz.lrr.chat.MainViewModel
@@ -63,9 +72,21 @@ private fun LrrContent(model: MainViewModel, persisted: LocalStoreState) {
         onResult = { uri -> if (uri != null) model.importModel(uri) },
     )
 
-    Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
+    Scaffold(containerColor = Color.Transparent) { padding ->
         Column(
-            modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            MaterialTheme.colorScheme.background,
+                            MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+                            MaterialTheme.colorScheme.background,
+                        ),
+                    ),
+                )
+                .padding(padding)
+                .padding(horizontal = 18.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 16.dp),
@@ -111,45 +132,55 @@ private fun LrrContent(model: MainViewModel, persisted: LocalStoreState) {
             if (!persisted.loaded) {
                 CenterNotice("Preparando almacenamiento local…")
             } else {
-                when (destination) {
-                    LrrDestination.CHAT -> ChatScreen(
-                        data = persisted.data,
-                        currentChatId = currentChatId,
-                        engine = engine,
-                        streamingText = streamingText,
-                        onNewChat = model::newChat,
-                        onShowHistory = { historyOpen = true },
-                        onSend = model::send,
-                        onStop = model::stopGeneration,
-                        onRetry = model::retryLast,
-                        onLoadModel = model::loadSelectedModel,
-                        onUnloadModel = model::unloadModel,
-                        modifier = Modifier.weight(1f),
-                    )
-                    LrrDestination.MODELS -> ModelsScreen(
-                        data = persisted.data,
-                        importState = importState,
-                        isAvailable = model::isModelAvailable,
-                        onImport = { documentPicker.launch(arrayOf("*/*")) },
-                        onCancelImport = model::cancelImport,
-                        onSelect = { model.selectModel(it) },
-                        onMakeDefault = { model.selectModel(it, makeDefault = true) },
-                        onDelete = model::removeModel,
-                        modifier = Modifier.weight(1f),
-                    )
-                    LrrDestination.SETTINGS -> SettingsScreen(
-                        settings = persisted.data.settings,
-                        onSettingsChanged = model::updateSettings,
-                        modifier = Modifier.weight(1f),
-                    )
-                    LrrDestination.DIAGNOSTICS -> DiagnosticsScreen(
-                        engine = engine,
-                        modelName = persisted.data.models.firstOrNull {
-                            it.id == persisted.data.settings.selectedModelId
-                        }?.displayName,
-                        storageError = persisted.error,
-                        modifier = Modifier.weight(1f),
-                    )
+                AnimatedContent(
+                    targetState = destination,
+                    modifier = Modifier.weight(1f),
+                    transitionSpec = {
+                        (fadeIn() + slideInHorizontally { it / 12 })
+                            .togetherWith(fadeOut() + slideOutHorizontally { -it / 12 })
+                    },
+                    label = "lrr_destination",
+                ) { activeDestination ->
+                    when (activeDestination) {
+                        LrrDestination.CHAT -> ChatScreen(
+                            data = persisted.data,
+                            currentChatId = currentChatId,
+                            engine = engine,
+                            streamingText = streamingText,
+                            onNewChat = model::newChat,
+                            onShowHistory = { historyOpen = true },
+                            onSend = model::send,
+                            onStop = model::stopGeneration,
+                            onRetry = model::retryLast,
+                            onLoadModel = model::loadSelectedModel,
+                            onUnloadModel = model::unloadModel,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        LrrDestination.MODELS -> ModelsScreen(
+                            data = persisted.data,
+                            importState = importState,
+                            isAvailable = model::isModelAvailable,
+                            onImport = { documentPicker.launch(arrayOf("application/octet-stream", "*/*")) },
+                            onCancelImport = model::cancelImport,
+                            onSelect = { model.selectModel(it) },
+                            onMakeDefault = { model.selectModel(it, makeDefault = true) },
+                            onDelete = model::removeModel,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        LrrDestination.SETTINGS -> SettingsScreen(
+                            settings = persisted.data.settings,
+                            onSettingsChanged = model::updateSettings,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        LrrDestination.DIAGNOSTICS -> DiagnosticsScreen(
+                            engine = engine,
+                            modelName = persisted.data.models.firstOrNull {
+                                it.id == persisted.data.settings.selectedModelId
+                            }?.displayName,
+                            storageError = persisted.error,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
             }
             Spacer(Modifier.width(1.dp))

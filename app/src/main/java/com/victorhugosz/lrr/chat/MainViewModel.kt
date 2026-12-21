@@ -45,12 +45,53 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var generationJob: Job? = null
     private var generatingChatId: String? = null
     private var assistantId: String? = null
+    private var hasAutoLoadedModel = false
 
     init {
         viewModelScope.launch {
             storeState.collect { state ->
                 if (state.loaded && mutableCurrentChatId.value == null) {
                     mutableCurrentChatId.value = state.data.chats.firstOrNull()?.id
+                }
+                if (
+                    state.loaded &&
+                    !hasAutoLoadedModel &&
+                    state.error == null &&
+                    engineState.value.status == EngineState.Status.EMPTY
+                ) {
+                    val selectedId = state.data.settings.selectedModelId
+                        ?: state.data.settings.defaultModelId
+                    val selected = state.data.models.firstOrNull { it.id == selectedId }
+                    if (selected != null) {
+                        hasAutoLoadedModel = true
+                        val model = selected
+                        val backend = state.data.settings.backend
+                        viewModelScope.launch {
+                            try {
+                                container.engineManager.load(model, backend)
+                                container.store.update { current ->
+                                    current.copy(models = current.models.map {
+                                        if (it.id == model.id) it.copy(
+                                            runtimeCompatible = true,
+                                            lastBackend = engineState.value.backend,
+                                            supportedBackends = engineState.value.modelBackends,
+                                        ) else it
+                                    })
+                                }
+                            } catch (error: Exception) {
+                                if (error is CancellationException) throw error
+                                container.store.update { current ->
+                                    current.copy(models = current.models.map {
+                                        if (it.id == model.id) it.copy(
+                                            runtimeCompatible = false,
+                                            lastBackend = null,
+                                        ) else it
+                                    })
+                                }
+                                mutableError.value = error.message ?: "No se pudo cargar el modelo predeterminado."
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -240,12 +281,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 container.modelImporter.delete(model)
                 container.store.update { data ->
                     val models = data.models.filterNot { it.id == model.id }
-                    val fallback = data.settings.defaultModelId?.takeIf { id -> models.any { it.id == id } }
-                    val selected = data.settings.selectedModelId?.takeIf { id -> models.any { it.id == id } }
+                    val fallback = data.settings.defaultModelId
+                        ?.takeIf { id -> models.any { it.id == id } }
+                        ?: models.firstOrNull()?.id
+                    val selected = data.settings.selectedModelId
+                        ?.takeIf { id -> models.any { it.id == id } }
+                        ?: fallback
                     data.copy(
                         models = models,
                         settings = data.settings.copy(
-                            selectedModelId = selected ?: fallback,
+                            selectedModelId = selected,
                             defaultModelId = fallback,
                         ),
                     )

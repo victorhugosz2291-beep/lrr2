@@ -2,8 +2,12 @@ package com.victorhugosz.lrr.ui.theme
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.Shapes
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 
 private val LrrColors = darkColorScheme(
     primary = Color(0xFFB7C7FF),
@@ -18,10 +22,18 @@ private val LrrColors = darkColorScheme(
     error = Color(0xFFFFB4AB),
 )
 
+private val LrrShapes = Shapes(
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(32.dp),
+)
+
 @Composable
 fun LrrTheme(darkTheme: Boolean, content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = if (darkTheme) LrrColors else androidx.compose.material3.lightColorScheme(
+        colorScheme = if (darkTheme) LrrColors else lightColorScheme(
             primary = Color(0xFF3659A5),
             onPrimary = Color.White,
             secondary = Color(0xFF52617B),
@@ -33,6 +45,7 @@ fun LrrTheme(darkTheme: Boolean, content: @Composable () -> Unit) {
             onSurfaceVariant = Color(0xFF4A5363),
             error = Color(0xFFBA1A1A),
         ),
+        shapes = LrrShapes,
         content = content,
     )
 }
