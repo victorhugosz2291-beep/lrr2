@@ -19,7 +19,7 @@ class ModelImporter(context: Context) {
     private val resolver: ContentResolver = context.contentResolver
     private val modelDirectory = File(context.filesDir, "models").apply { mkdirs() }
 
-    suspend fun import(
+    suspend fun importModel(
         uri: Uri,
         existing: List<ModelRecord>,
         onProgress: (ImportProgress) -> Unit,
@@ -107,7 +107,8 @@ class ModelImporter(context: Context) {
                     ?: "modelo.litertlm"
             }
         }
-        return uri.lastPathSegment?.substringAfterLast('/') ?: "modelo.litertlm"
+        return uri.lastPathSegment?.substringAfterLast('/')?.takeIf(String::isNotBlank)
+            ?: "modelo.litertlm"
     }
 
     private fun querySize(uri: Uri): Long? {

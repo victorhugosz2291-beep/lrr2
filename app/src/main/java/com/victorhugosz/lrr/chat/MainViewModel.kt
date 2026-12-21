@@ -186,7 +186,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             mutableImportState.value = ImportState(active = true)
             try {
                 val existing = storeState.value.data.models
-                val record = container.modelImporter.import(uri, existing) { progress ->
+                val record = container.modelImporter.importModel(uri, existing) { progress ->
                     mutableImportState.value = ImportState(active = true, progress = progress)
                 }
                 container.store.update { data ->

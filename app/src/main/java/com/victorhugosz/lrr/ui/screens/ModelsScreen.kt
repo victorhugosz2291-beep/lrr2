@@ -181,7 +181,7 @@ private fun ModelCard(
             )
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 if (selected) {
                     Button(onClick = {}, enabled = false, modifier = Modifier.weight(1f)) {
@@ -190,10 +190,14 @@ private fun ModelCard(
                 } else {
                     Button(onClick = onSelect, modifier = Modifier.weight(1f)) { Text("Usar modelo") }
                 }
-                OutlinedButton(onClick = onMakeDefault, enabled = !isDefault) {
-                    Text(if (isDefault) "Predeterminado" else "Hacer predeterminado")
-                }
                 TextButton(onClick = onDelete) { Text("Eliminar") }
+            }
+            OutlinedButton(
+                onClick = onMakeDefault,
+                enabled = !isDefault,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(if (isDefault) "Predeterminado" else "Hacer predeterminado")
             }
         }
     }

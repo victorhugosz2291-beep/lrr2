@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -92,16 +94,16 @@ private fun LrrContent(model: MainViewModel, persisted: LocalStoreState) {
                 }
             }
             Row(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 LrrDestination.entries.forEach { item ->
                     if (destination == item) {
-                        Button(onClick = { destination = item }, modifier = Modifier.weight(1f)) {
+                        Button(onClick = { destination = item }) {
                             Text(item.title)
                         }
                     } else {
-                        OutlinedButton(onClick = { destination = item }, modifier = Modifier.weight(1f)) {
+                        OutlinedButton(onClick = { destination = item }) {
                             Text(item.title)
                         }
                     }
@@ -227,18 +229,20 @@ private fun HistoryDialog(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (chats.isEmpty()) Text("Las conversaciones aparecerán aquí.")
                 chats.forEach { chat ->
-                    Row(horizontalArrangement = Arrangement.SpaceBetween) {
-                        TextButton(onClick = { onSelect(chat) }, modifier = Modifier.weight(1f)) {
+                    Column {
+                        TextButton(onClick = { onSelect(chat) }, modifier = Modifier.fillMaxWidth()) {
                             Text(
                                 text = if (chat.id == activeChatId) "• ${chat.title}" else chat.title,
                                 maxLines = 1,
                             )
                         }
-                        TextButton(onClick = {
-                            renaming = chat
-                            title = chat.title
-                        }) { Text("Renombrar") }
-                        TextButton(onClick = { onDelete(chat) }) { Text("Eliminar") }
+                        Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                            TextButton(onClick = {
+                                renaming = chat
+                                title = chat.title
+                            }) { Text("Renombrar") }
+                            TextButton(onClick = { onDelete(chat) }) { Text("Eliminar") }
+                        }
                     }
                 }
                 renaming?.let { chat ->
