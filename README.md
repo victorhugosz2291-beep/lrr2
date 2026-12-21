@@ -6,7 +6,7 @@ LRR es una aplicación Android nativa para importar modelos `.litertlm` y ejecut
 
 - Android 8.0 (API 26) o posterior.
 - Un modelo empaquetado para LiteRT-LM, espacio libre suficiente y un dispositivo con memoria adecuada.
-- Para compilar: JDK 17, Android SDK (API 35) y Gradle 8.13.
+- Para compilar: JDK 17, Android SDK (API 36) y Gradle 8.13.
 
 ## Uso
 

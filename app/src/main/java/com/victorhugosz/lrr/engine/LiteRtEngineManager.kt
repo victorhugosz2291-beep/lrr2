@@ -128,23 +128,48 @@ class LiteRtEngineManager(context: Context, private val importer: ModelImporter)
                     modelBackends = modelBackends,
                 )
             } catch (error: CancellationException) {
+                val contextTokens = try {
+                    conversation?.getTokenCount()
+                } catch (_: Exception) {
+                    null
+                }
+                val closeError = try {
+                    discardConversation()
+                    null
+                } catch (errorWhileClosing: Exception) {
+                    errorWhileClosing
+                }
                 mutableState.value = EngineState(
-                    status = EngineState.Status.READY,
+                    status = if (closeError == null) EngineState.Status.READY else EngineState.Status.ERROR,
                     modelId = model.id,
                     backend = backendName,
-                    detail = "Generación detenida.",
-                    contextTokens = conversation?.getTokenCount(),
+                    detail = closeError?.message ?: "Generación detenida; el contexto se reconstruirá desde el historial guardado.",
+                    contextTokens = contextTokens,
                     contextLimitTokens = contextLimitTokens,
                     modelBackends = modelBackends,
                 )
                 throw error
             } catch (error: Exception) {
+                val contextTokens = try {
+                    conversation?.getTokenCount()
+                } catch (_: Exception) {
+                    null
+                }
+                val closeError = try {
+                    discardConversation()
+                    null
+                } catch (errorWhileClosing: Exception) {
+                    errorWhileClosing
+                }
                 mutableState.value = EngineState(
                     status = EngineState.Status.ERROR,
                     modelId = model.id,
                     backend = backendName,
-                    detail = error.message ?: "Falló la generación del modelo.",
-                    contextTokens = conversation?.getTokenCount(),
+                    detail = listOfNotNull(
+                        error.message ?: "Falló la generación del modelo.",
+                        closeError?.message?.let { "No se liberó la conversación: $it" },
+                    ).joinToString(" "),
+                    contextTokens = contextTokens,
                     contextLimitTokens = contextLimitTokens,
                     modelBackends = modelBackends,
                 )
@@ -173,13 +198,15 @@ class LiteRtEngineManager(context: Context, private val importer: ModelImporter)
             detail = "Inicializando el runtime LiteRT-LM…",
         )
         val file = importer.fileFor(model)
-        check(file.isFile && file.canRead()) { "El archivo del modelo ya no está disponible." }
+        if (!file.isFile || !file.canRead()) {
+            failLoading(model, "El archivo del modelo ya no está disponible o no se puede leer.")
+        }
         val cacheDirectory = File(appContext.cacheDir, "litert")
         if (!cacheDirectory.exists() && !cacheDirectory.mkdirs()) {
-            throw IllegalStateException("No se pudo crear el directorio de caché LiteRT-LM.")
+            failLoading(model, "No se pudo crear el directorio de caché LiteRT-LM.")
         }
-        check(cacheDirectory.isDirectory && cacheDirectory.canWrite()) {
-            "El directorio de caché LiteRT-LM no tiene permisos de escritura."
+        if (!cacheDirectory.isDirectory || !cacheDirectory.canWrite()) {
+            failLoading(model, "El directorio de caché LiteRT-LM no tiene permisos de escritura.")
         }
 
         val backends = when (requestedBackend) {
@@ -250,6 +277,15 @@ class LiteRtEngineManager(context: Context, private val importer: ModelImporter)
         throw IllegalStateException("No se pudo inicializar ${model.displayName}.\n$detail")
     }
 
+    private fun failLoading(model: ModelRecord, detail: String): Nothing {
+        mutableState.value = EngineState(
+            status = EngineState.Status.ERROR,
+            modelId = model.id,
+            detail = detail,
+        )
+        throw IllegalStateException(detail)
+    }
+
     private fun closeResources() {
         try {
             conversation?.close()
@@ -271,6 +307,14 @@ class LiteRtEngineManager(context: Context, private val importer: ModelImporter)
                 mutableState.value = EngineState()
             }
         }
+    }
+
+    private fun discardConversation() {
+        val oldConversation = conversation
+        conversation = null
+        activeChatId = null
+        activeSettings = null
+        oldConversation?.close()
     }
 
     private fun createConversation(

@@ -166,7 +166,7 @@ private fun ModelCard(
                     "Archivo no disponible en el almacenamiento privado"
                 } else when (model.runtimeCompatible) {
                     true -> "Runtime comprobado · inicializado en ${model.lastBackend ?: "backend no registrado"}"
-                    false -> "El runtime no pudo cargar este archivo"
+                    false -> "El runtime no pudo cargarlo con el backend probado"
                     null -> "Compatibilidad pendiente de comprobación por LiteRT-LM"
                 },
                 style = MaterialTheme.typography.bodySmall,

@@ -9,7 +9,7 @@ plugins {
 
 android {
     namespace = "com.victorhugosz.lrr"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.victorhugosz.lrr"
