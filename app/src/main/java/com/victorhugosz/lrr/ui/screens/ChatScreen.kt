@@ -175,34 +175,6 @@ fun ChatScreen(
                     else -> "El dictado local falló (código $error)."
                 }
             }
-            androidx.compose.runtime.DisposableEffect(textToSpeech) {
-                onDispose {
-                    textToSpeech.stop()
-                    textToSpeech.shutdown()
-                }
-            }
-
-            fun speakResponse(text: String, messageId: String) {
-                val language = Locale.getDefault()
-                if (!speechOutputReady) {
-                    voiceMessage = "El motor de voz local todavía no está listo. Comprueba los servicios de texto a voz del dispositivo."
-                    return
-                }
-                val localVoice = textToSpeech.voices
-                    ?.filter { voice -> !voice.isNetworkConnectionRequired }
-                    ?.firstOrNull { voice -> voice.locale.language == language.language }
-                if (localVoice == null) {
-                    voiceMessage = "No hay una voz offline instalada para ${language.displayLanguage}. Instala un paquete local de texto a voz."
-                    return
-                }
-                textToSpeech.voice = localVoice
-                val result = textToSpeech.speak(text, TextToSpeech.QUEUE_FLUSH, null, "lrr-$messageId")
-                if (result == TextToSpeech.ERROR) {
-                    voiceMessage = "No se pudo reproducir la respuesta con la voz local."
-                } else {
-                    voiceMessage = "Reproduciendo con voz offline."
-                }
-            }
             override fun onResults(results: Bundle?) {
                 isListening = false
                 val recognized = results
@@ -221,6 +193,34 @@ fun ChatScreen(
         onDispose {
             speechRecognizer?.cancel()
             speechRecognizer?.destroy()
+        }
+    }
+    androidx.compose.runtime.DisposableEffect(textToSpeech) {
+        onDispose {
+            textToSpeech.stop()
+            textToSpeech.shutdown()
+        }
+    }
+
+    fun speakResponse(text: String, messageId: String) {
+        val language = Locale.getDefault()
+        if (!speechOutputReady) {
+            voiceMessage = "El motor de voz local todavía no está listo. Comprueba los servicios de texto a voz del dispositivo."
+            return
+        }
+        val localVoice = textToSpeech.voices
+            ?.filter { voice -> !voice.isNetworkConnectionRequired }
+            ?.firstOrNull { voice -> voice.locale.language == language.language }
+        if (localVoice == null) {
+            voiceMessage = "No hay una voz offline instalada para ${language.displayLanguage}. Instala un paquete local de texto a voz."
+            return
+        }
+        textToSpeech.voice = localVoice
+        val result = textToSpeech.speak(text, TextToSpeech.QUEUE_FLUSH, null, "lrr-$messageId")
+        if (result == TextToSpeech.ERROR) {
+            voiceMessage = "No se pudo reproducir la respuesta con la voz local."
+        } else {
+            voiceMessage = "Reproduciendo con voz offline."
         }
     }
 
