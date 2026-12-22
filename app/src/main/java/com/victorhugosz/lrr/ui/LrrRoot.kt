@@ -63,6 +63,7 @@ private fun LrrContent(model: MainViewModel, persisted: LocalStoreState) {
     val currentChatId by model.currentChatId.collectAsState()
     val importState by model.importState.collectAsState()
     val streamingText by model.streamText.collectAsState()
+    val pendingAttachments by model.pendingAttachments.collectAsState()
     val error by model.error.collectAsState()
     var destination by remember { mutableStateOf(LrrDestination.CHAT) }
     var historyOpen by remember { mutableStateOf(false) }
@@ -70,6 +71,10 @@ private fun LrrContent(model: MainViewModel, persisted: LocalStoreState) {
     val documentPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
         onResult = { uri -> if (uri != null) model.importModel(uri) },
+    )
+    val attachmentPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments(),
+        onResult = model::addAttachments,
     )
 
     val selectedModel = persisted.data.models.firstOrNull {
@@ -182,11 +187,14 @@ private fun LrrContent(model: MainViewModel, persisted: LocalStoreState) {
                             streamingText = streamingText,
                             onNewChat = model::newChat,
                             onShowHistory = { historyOpen = true },
-                            onSend = model::send,
+                            onSend = { text, attachments -> model.send(text, attachments) },
                             onStop = model::stopGeneration,
                             onRetry = model::retryLast,
                             onLoadModel = model::loadSelectedModel,
                             onUnloadModel = model::unloadModel,
+                            pendingAttachments = pendingAttachments,
+                            onAddAttachments = { attachmentPicker.launch(arrayOf("*/*")) },
+                            onRemoveAttachment = model::removePendingAttachment,
                             modifier = Modifier.fillMaxSize(),
                         )
                         LrrDestination.MODELS -> ModelsScreen(

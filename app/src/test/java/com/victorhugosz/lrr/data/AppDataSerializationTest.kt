@@ -26,7 +26,23 @@ class AppDataSerializationTest {
                     title = "Consulta local",
                     createdAt = 100L,
                     updatedAt = 200L,
-                    messages = listOf(ChatMessage("message-id", "user", "Hola")),
+                    messages = listOf(
+                        ChatMessage(
+                            id = "message-id",
+                            role = "user",
+                            text = "Describe esta imagen",
+                            attachments = listOf(
+                                ChatAttachment(
+                                    id = "image-id",
+                                    displayName = "foto.png",
+                                    mimeType = "image/png",
+                                    fileName = "image-id.png",
+                                    sizeBytes = 1024,
+                                    isImage = true,
+                                ),
+                            ),
+                        ),
+                    ),
                 ),
             ),
             settings = AppSettings(
@@ -45,5 +61,12 @@ class AppDataSerializationTest {
         val encoded = Json.encodeToString(original)
 
         assertEquals(original, Json.decodeFromString<AppData>(encoded))
+    }
+
+    @Test
+    fun legacyMessagesWithoutAttachmentFieldStillLoad() {
+        val legacy = """{"chats":[{"id":"chat","title":"Antigua","createdAt":1,"updatedAt":1,"messages":[{"id":"msg","role":"user","text":"Hola","createdAt":1}]}]}"""
+
+        assertEquals(emptyList<ChatAttachment>(), Json.decodeFromString<AppData>(legacy).chats.single().messages.single().attachments)
     }
 }

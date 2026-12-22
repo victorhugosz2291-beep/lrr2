@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.victorhugosz.lrr.LrrApplication
 import com.victorhugosz.lrr.data.AppData
 import com.victorhugosz.lrr.data.AppSettings
+import com.victorhugosz.lrr.data.ChatAttachment
 import com.victorhugosz.lrr.data.ChatMessage
 import com.victorhugosz.lrr.data.ChatRecord
 import com.victorhugosz.lrr.data.ModelRecord
@@ -39,6 +40,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val importState: StateFlow<ImportState> = mutableImportState.asStateFlow()
     private val mutableStreamText = MutableStateFlow("")
     val streamText: StateFlow<String> = mutableStreamText.asStateFlow()
+    private val mutablePendingAttachments = MutableStateFlow<List<ChatAttachment>>(emptyList())
+    val pendingAttachments: StateFlow<List<ChatAttachment>> = mutablePendingAttachments.asStateFlow()
     private val mutableError = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = mutableError.asStateFlow()
     private var importJob: Job? = null
@@ -131,15 +134,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteChat(chat: ChatRecord) {
         viewModelScope.launch {
             if (!updateData { data -> data.copy(chats = data.chats.filterNot { it.id == chat.id }) }) return@launch
+            chat.messages.flatMap(ChatMessage::attachments).forEach { attachment ->
+                try {
+                    container.attachmentStore.delete(attachment)
+                } catch (error: Exception) {
+                    mutableError.value = error.message ?: "No se pudo liberar un archivo adjunto."
+                }
+            }
             if (mutableCurrentChatId.value == chat.id) {
                 mutableCurrentChatId.value = storeState.value.data.chats.firstOrNull()?.id
             }
         }
     }
 
-    fun send(text: String) {
+    fun send(text: String, attachments: List<ChatAttachment> = mutablePendingAttachments.value) {
         val prompt = text.trim()
-        if (prompt.isEmpty() || generationJob?.isActive == true) return
+        if ((prompt.isEmpty() && attachments.isEmpty()) || generationJob?.isActive == true) return
         val current = storeState.value.data
         val model = current.models.firstOrNull { it.id == current.settings.selectedModelId }
         if (model == null) {
@@ -153,7 +163,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     ?: createChat(prompt)
                 mutableCurrentChatId.value = chat.id
                 val preceding = chat.messages
-                val userMessage = ChatMessage(UUID.randomUUID().toString(), "user", prompt)
+                val userMessage = ChatMessage(
+                    id = UUID.randomUUID().toString(),
+                    role = "user",
+                    text = prompt,
+                    attachments = attachments,
+                )
                 val assistantMessage = ChatMessage(UUID.randomUUID().toString(), "assistant", "")
                 assistantId = assistantMessage.id
                 generatingChatId = chat.id
@@ -170,11 +185,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
                 ) return@launch
+                mutablePendingAttachments.value = mutablePendingAttachments.value.filterNot { pending ->
+                    attachments.any { it.id == pending.id }
+                }
                 container.engineManager.generate(
                     model = model,
                     chatId = chat.id,
                     precedingMessages = preceding,
                     prompt = prompt,
+                    attachments = attachments,
                     settings = current.settings,
                     onChunk = { chunk -> mutableStreamText.value += chunk },
                 )
@@ -206,14 +225,46 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val chat = storeState.value.data.chats.firstOrNull { it.id == mutableCurrentChatId.value } ?: return
         val lastUserIndex = chat.messages.indexOfLast { it.role == "user" }
         if (lastUserIndex < 0 || generationJob?.isActive == true) return
-        val prompt = chat.messages[lastUserIndex].text
+        val lastUser = chat.messages[lastUserIndex]
+        val prompt = lastUser.text
         viewModelScope.launch {
             val updated = updateData { data ->
                 data.copy(chats = data.chats.map { item ->
                     if (item.id != chat.id) item else item.copy(messages = item.messages.take(lastUserIndex))
                 })
             }
-            if (updated) send(prompt)
+            if (updated) send(prompt, lastUser.attachments)
+        }
+    }
+
+    fun addAttachments(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            uris.forEach { uri ->
+                try {
+                    val result = container.attachmentStore.importAttachment(uri)
+                    val attachment = result.attachment
+                    if (attachment != null) {
+                        mutablePendingAttachments.value = mutablePendingAttachments.value + attachment
+                    } else if (result.error != null) {
+                        mutableError.value = result.error
+                    }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    mutableError.value = error.message ?: "No se pudo adjuntar el archivo."
+                }
+            }
+        }
+    }
+
+    fun removePendingAttachment(id: String) {
+        val attachment = mutablePendingAttachments.value.firstOrNull { it.id == id } ?: return
+        try {
+            container.attachmentStore.delete(attachment)
+            mutablePendingAttachments.value = mutablePendingAttachments.value.filterNot { it.id == id }
+        } catch (error: Exception) {
+            mutableError.value = error.message ?: "No se pudo quitar el archivo adjunto."
         }
     }
 
@@ -319,8 +370,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         container.modelImporter.fileFor(model).let { it.isFile && it.canRead() }
 
     fun loadSelectedModel() {
+        if (engineState.value.status == EngineState.Status.LOADING) return
         val data = storeState.value.data
         val model = data.models.firstOrNull { it.id == data.settings.selectedModelId } ?: return
+        if (engineState.value.status == EngineState.Status.READY && engineState.value.modelId == model.id) return
         viewModelScope.launch {
             try {
                 container.engineManager.load(model, data.settings.backend)
@@ -367,7 +420,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val now = System.currentTimeMillis()
         val chat = ChatRecord(
             id = UUID.randomUUID().toString(),
-            title = prompt.take(MAX_TITLE_LENGTH),
+            title = prompt.ifBlank { "Archivos adjuntos" }.take(MAX_TITLE_LENGTH),
             createdAt = now,
             updatedAt = now,
         )

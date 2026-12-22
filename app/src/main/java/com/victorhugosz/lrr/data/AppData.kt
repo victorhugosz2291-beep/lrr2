@@ -15,11 +15,22 @@ data class ModelRecord(
 )
 
 @Serializable
+data class ChatAttachment(
+    val id: String,
+    val displayName: String,
+    val mimeType: String,
+    val fileName: String,
+    val sizeBytes: Long,
+    val isImage: Boolean,
+)
+
+@Serializable
 data class ChatMessage(
     val id: String,
     val role: String,
     val text: String,
     val createdAt: Long = System.currentTimeMillis(),
+    val attachments: List<ChatAttachment> = emptyList(),
 )
 
 @Serializable

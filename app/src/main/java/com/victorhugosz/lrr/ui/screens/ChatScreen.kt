@@ -1,5 +1,13 @@
 package com.victorhugosz.lrr.ui.screens
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.expandVertically
@@ -32,12 +40,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
@@ -51,8 +63,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.victorhugosz.lrr.data.AppData
+import com.victorhugosz.lrr.data.ChatAttachment
 import com.victorhugosz.lrr.data.ChatMessage
 import com.victorhugosz.lrr.engine.EngineState
+import kotlinx.coroutines.delay
+import java.util.Locale
 
 @Composable
 fun ChatScreen(
@@ -62,11 +77,14 @@ fun ChatScreen(
     streamingText: String,
     onNewChat: () -> Unit,
     onShowHistory: () -> Unit,
-    onSend: (String) -> Unit,
     onStop: () -> Unit,
     onRetry: () -> Unit,
     onLoadModel: () -> Unit,
     onUnloadModel: () -> Unit,
+    pendingAttachments: List<ChatAttachment>,
+    onAddAttachments: () -> Unit,
+    onRemoveAttachment: (String) -> Unit,
+    onSend: (String, List<ChatAttachment>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val selectedModel = data.models.firstOrNull { it.id == data.settings.selectedModelId }
@@ -75,8 +93,99 @@ fun ChatScreen(
     val listState = rememberLazyListState()
     var draft by remember(currentChatId) { mutableStateOf("") }
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     val isGenerating = engine.status == EngineState.Status.GENERATING
     val isBusy = isGenerating || engine.status == EngineState.Status.LOADING
+    var loadingSeconds by remember { mutableIntStateOf(0) }
+    var voiceMessage by remember { mutableStateOf<String?>(null) }
+    var transcript by remember { mutableStateOf<String?>(null) }
+    var isListening by remember { mutableStateOf(false) }
+    val speechRecognizer = remember(context) {
+        if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+        ) {
+            SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+        } else {
+            null
+        }
+    }
+    val recognitionIntent = remember {
+        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+        }
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            voiceMessage = null
+            isListening = true
+            speechRecognizer?.startListening(recognitionIntent)
+        } else {
+            voiceMessage = "Permite el micrófono para dictar mensajes."
+        }
+    }
+
+    LaunchedEffect(engine.status) {
+        if (engine.status == EngineState.Status.LOADING) {
+            loadingSeconds = 0
+            while (true) {
+                delay(1_000)
+                loadingSeconds++
+            }
+        } else {
+            loadingSeconds = 0
+        }
+    }
+    LaunchedEffect(transcript) {
+        val spoken = transcript ?: return@LaunchedEffect
+        draft = listOf(draft, spoken).filter(String::isNotBlank).joinToString(" ")
+        transcript = null
+    }
+    androidx.compose.runtime.DisposableEffect(speechRecognizer) {
+        speechRecognizer?.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) {
+                isListening = true
+                voiceMessage = "Escuchando…"
+            }
+            override fun onBeginningOfSpeech() = Unit
+            override fun onRmsChanged(rmsdB: Float) = Unit
+            override fun onBufferReceived(buffer: ByteArray?) = Unit
+            override fun onEndOfSpeech() { isListening = false }
+            override fun onError(error: Int) {
+                isListening = false
+                voiceMessage = when (error) {
+                    SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE,
+                    SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED -> "Instala el paquete de voz offline para ${Locale.getDefault().displayLanguage}."
+                    SpeechRecognizer.ERROR_NO_MATCH -> "No se reconoció voz. Inténtalo de nuevo."
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Falta permiso para usar el micrófono."
+                    else -> "El dictado local falló (código $error)."
+                }
+            }
+            override fun onResults(results: Bundle?) {
+                isListening = false
+                val recognized = results
+                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.firstOrNull()
+                if (!recognized.isNullOrBlank()) {
+                    transcript = recognized
+                    voiceMessage = "Dictado local listo."
+                } else {
+                    voiceMessage = "No se obtuvo una transcripción."
+                }
+            }
+            override fun onPartialResults(partialResults: Bundle?) = Unit
+            override fun onEvent(eventType: Int, params: Bundle?) = Unit
+        })
+        onDispose {
+            speechRecognizer?.cancel()
+            speechRecognizer?.destroy()
+        }
+    }
 
     Column(modifier = modifier.fillMaxSize()) {
         Row(
@@ -98,7 +207,12 @@ fun ChatScreen(
         }
 
         if (selectedModel != null && engine.status != EngineState.Status.EMPTY) {
-            EngineStatusLine(engine = engine, onLoadModel = onLoadModel, onUnloadModel = onUnloadModel)
+            EngineStatusLine(
+                engine = engine,
+                loadingSeconds = loadingSeconds,
+                onLoadModel = onLoadModel,
+                onUnloadModel = onUnloadModel,
+            )
         }
 
         if (messages.isEmpty()) {
@@ -106,7 +220,7 @@ fun ChatScreen(
                 modelName = selectedModel?.displayName,
                 ready = engine.status == EngineState.Status.READY,
                 onSuggestion = { suggestion ->
-                    if (selectedModel != null && !isBusy) onSend(suggestion)
+                    if (selectedModel != null && !isBusy) onSend(suggestion, emptyList())
                 },
                 onLoadModel = onLoadModel,
             )
@@ -147,20 +261,16 @@ fun ChatScreen(
             }
         }
 
-        if (engine.status == EngineState.Status.LOADING || isGenerating) {
+        if (isGenerating) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (isGenerating) {
-                        GeneratingMark()
-                    } else {
-                        CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp)
-                    }
+                    GeneratingMark()
                     Text(
-                        text = if (isGenerating) "  LRR está pensando…" else "  Preparando modelo local…",
+                        text = "  LRR está pensando…",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -195,7 +305,7 @@ fun ChatScreen(
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = {
                         if (draft.isNotBlank() && selectedModel != null && !isBusy) {
-                            onSend(draft)
+                            onSend(draft, pendingAttachments)
                             draft = ""
                         }
                     }),
@@ -212,24 +322,84 @@ fun ChatScreen(
                         }
                     },
                 )
+                if (pendingAttachments.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        pendingAttachments.forEach { attachment ->
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                shape = RoundedCornerShape(12.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(start = 9.dp, end = 5.dp, top = 4.dp, bottom = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Text(
+                                        attachment.displayName,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                        modifier = Modifier.widthIn(max = 145.dp),
+                                    )
+                                    Text(
+                                        "×",
+                                        modifier = Modifier
+                                            .clickable { onRemoveAttachment(attachment.id) }
+                                            .semantics { contentDescription = "Quitar ${attachment.displayName}" }
+                                            .padding(horizontal = 4.dp),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                if (voiceMessage != null) {
+                    Text(
+                        voiceMessage.orEmpty(),
+                        modifier = Modifier.padding(top = 5.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text(
-                        text = if (engine.backend != null) "En el dispositivo · ${engine.backend}" else "Privado · sin conexión",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    val canSend = selectedModel != null && draft.isNotBlank() && !isBusy
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = onAddAttachments, enabled = !isBusy) {
+                            Text("＋ Archivo")
+                        }
+                        TextButton(
+                            onClick = {
+                                voiceMessage = null
+                                when {
+                                    speechRecognizer == null -> voiceMessage =
+                                        "El dispositivo no ofrece reconocimiento de voz offline. Instala un servicio local compatible."
+                                    isListening -> speechRecognizer.stopListening()
+                                    context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED -> {
+                                        isListening = true
+                                        speechRecognizer.startListening(recognitionIntent)
+                                    }
+                                    else -> permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                }
+                            },
+                            enabled = !isBusy,
+                        ) {
+                            Text(if (isListening) "◉ Escuchando" else "◉ Voz")
+                        }
+                    }
+                    val canSend = selectedModel != null && (draft.isNotBlank() || pendingAttachments.isNotEmpty()) && !isBusy
                     ActionButton(
                         symbol = if (isGenerating) "■" else "↑",
                         description = if (isGenerating) "Detener generación" else "Enviar mensaje",
                         enabled = isGenerating || canSend,
                         onClick = {
                             if (isGenerating) onStop() else {
-                                onSend(draft)
+                                onSend(draft, pendingAttachments)
                                 draft = ""
                             }
                         },
@@ -241,7 +411,12 @@ fun ChatScreen(
 }
 
 @Composable
-private fun EngineStatusLine(engine: EngineState, onLoadModel: () -> Unit, onUnloadModel: () -> Unit) {
+private fun EngineStatusLine(
+    engine: EngineState,
+    loadingSeconds: Int,
+    onLoadModel: () -> Unit,
+    onUnloadModel: () -> Unit,
+) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 19.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -260,7 +435,11 @@ private fun EngineStatusLine(engine: EngineState, onLoadModel: () -> Unit, onUnl
             text = when (engine.status) {
                 EngineState.Status.READY -> "Modelo listo · ${engine.backend}"
                 EngineState.Status.GENERATING -> "Generando · ${engine.backend}"
-                EngineState.Status.LOADING -> "Cargando modelo"
+                EngineState.Status.LOADING -> if (loadingSeconds >= 120) {
+                    "Inicialización lenta · ${loadingSeconds / 60} min"
+                } else {
+                    "Inicializando · ${loadingSeconds}s"
+                }
                 EngineState.Status.ERROR -> "Error del runtime"
                 EngineState.Status.EMPTY -> "Sin modelo cargado"
             },
@@ -269,10 +448,19 @@ private fun EngineStatusLine(engine: EngineState, onLoadModel: () -> Unit, onUnl
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         when (engine.status) {
+            EngineState.Status.LOADING -> CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
             EngineState.Status.READY -> TextButton(onClick = onUnloadModel) { Text("Descargar") }
             EngineState.Status.EMPTY, EngineState.Status.ERROR -> TextButton(onClick = onLoadModel) { Text("Cargar") }
             else -> Unit
         }
+    }
+    if (engine.status == EngineState.Status.LOADING && loadingSeconds >= 120) {
+        Text(
+            "La carga nativa depende del tamaño del modelo y la memoria del dispositivo. Si continúa así, revisa Diagnóstico y el backend seleccionado.",
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -372,12 +560,27 @@ private fun MessageRow(
                 shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 22.dp, bottomEnd = 7.dp),
                 modifier = Modifier.widthIn(max = 330.dp),
             ) {
-                SelectionContainer {
-                    Text(
-                        content,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    if (message.attachments.isNotEmpty()) {
+                        message.attachments.forEach { attachment ->
+                            Surface(
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.padding(bottom = 6.dp),
+                            ) {
+                                Text(
+                                    "${if (attachment.isImage) "Imagen" else "Archivo"} · ${attachment.displayName}",
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            }
+                        }
+                    }
+                    if (content.isNotBlank()) {
+                        SelectionContainer {
+                            Text(content, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
                 }
             }
         }

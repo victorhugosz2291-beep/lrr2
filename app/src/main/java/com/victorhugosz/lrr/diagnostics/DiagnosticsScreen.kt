@@ -66,6 +66,8 @@ fun DiagnosticsScreen(
                 EngineState.Status.ERROR -> "Error de ejecución"
             },
         )
+        DiagnosticCard("Entrada de imágenes", if (engine.supportsVision) "Compatible" else "No declarada por el modelo")
+        DiagnosticCard("Entrada de audio del modelo", if (engine.supportsAudio) "Compatible" else "No declarada por el modelo")
         if (engine.contextTokens != null || engine.contextLimitTokens != null) {
             DiagnosticCard(
                 "Contexto del runtime",

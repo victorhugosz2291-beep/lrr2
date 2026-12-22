@@ -4,6 +4,7 @@ import android.content.Context
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Conversation
 import com.google.ai.edge.litertlm.ConversationConfig
+import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.Message
@@ -11,8 +12,10 @@ import com.google.ai.edge.litertlm.Modality
 import com.google.ai.edge.litertlm.ModelInfo
 import com.google.ai.edge.litertlm.SamplerConfig
 import com.victorhugosz.lrr.data.AppSettings
+import com.victorhugosz.lrr.data.ChatAttachment
 import com.victorhugosz.lrr.data.ChatMessage
 import com.victorhugosz.lrr.data.ModelRecord
+import com.victorhugosz.lrr.chat.ChatAttachmentStore
 import com.victorhugosz.lrr.domain.ResponseMode
 import com.victorhugosz.lrr.models.ModelImporter
 import java.io.File
@@ -35,11 +38,17 @@ data class EngineState(
     val contextTokens: Int? = null,
     val contextLimitTokens: Int? = null,
     val modelBackends: List<String> = emptyList(),
+    val supportsVision: Boolean = false,
+    val supportsAudio: Boolean = false,
 ) {
     enum class Status { EMPTY, LOADING, READY, GENERATING, ERROR }
 }
 
-class LiteRtEngineManager(context: Context, private val importer: ModelImporter) {
+class LiteRtEngineManager(
+    context: Context,
+    private val importer: ModelImporter,
+    private val attachmentStore: ChatAttachmentStore,
+) {
     private val appContext = context.applicationContext
     private val lock = Mutex()
     private val mutableState = MutableStateFlow(EngineState())
@@ -54,6 +63,9 @@ class LiteRtEngineManager(context: Context, private val importer: ModelImporter)
     private var contextMetadataError: String? = null
     private var modelBackends: List<String> = emptyList()
     private var backendDetail: String? = null
+    private var supportsVision = false
+    private var supportsAudio = false
+    private var visionTokenBudget = 0
 
     val state: StateFlow<EngineState> = mutableState.asStateFlow()
 
@@ -62,10 +74,11 @@ class LiteRtEngineManager(context: Context, private val importer: ModelImporter)
         chatId: String,
         precedingMessages: List<ChatMessage>,
         prompt: String,
+        attachments: List<ChatAttachment> = emptyList(),
         settings: AppSettings,
         onChunk: (String) -> Unit,
     ) = withContext(Dispatchers.IO) {
-        require(prompt.isNotBlank()) { "El mensaje no puede estar vacío." }
+        require(prompt.isNotBlank() || attachments.isNotEmpty()) { "El mensaje no puede estar vacío." }
         lock.withLock {
             if (
                 engine == null ||
@@ -75,9 +88,21 @@ class LiteRtEngineManager(context: Context, private val importer: ModelImporter)
                 loadModelLocked(model, settings.backend)
             }
             try {
+                if (attachments.any(ChatAttachment::isImage) && !supportsVision) {
+                    throw IllegalArgumentException(
+                        "El modelo cargado no declara compatibilidad con imágenes. Prueba un modelo LiteRT-LM con entrada de visión.",
+                    )
+                }
                 val tokensInConversation = conversation?.getTokenCount() ?: 0
+                val requestText = attachmentStore.expandedText(prompt, attachments)
+                val imageTokenReserve = if (attachments.any(ChatAttachment::isImage)) {
+                    visionTokenBudget.takeIf { it > 0 } ?: DEFAULT_IMAGE_TOKEN_RESERVE
+                } else {
+                    0
+                }
                 val contextWouldOverflow = contextLimitTokens?.let { limit ->
-                    tokensInConversation + estimatedTokens(prompt) + settings.maxOutputTokens > limit
+                    tokensInConversation + estimatedTokens(requestText) + imageTokenReserve +
+                        settings.maxOutputTokens > limit
                 } ?: false
                 if (
                     activeChatId != chatId ||
@@ -88,7 +113,12 @@ class LiteRtEngineManager(context: Context, private val importer: ModelImporter)
                     conversation?.close()
                     conversation = null
                     activeChatId = null
-                    val nextConversation = createConversation(precedingMessages, prompt, settings)
+                    val nextConversation = createConversation(
+                        precedingMessages,
+                        requestText,
+                        settings,
+                        imageTokenReserve,
+                    )
                     conversation = nextConversation
                     activeChatId = chatId
                     activeSettings = settings
@@ -101,6 +131,8 @@ class LiteRtEngineManager(context: Context, private val importer: ModelImporter)
                     detail = error.message ?: "No se pudo preparar la conversación local.",
                     contextLimitTokens = contextLimitTokens,
                     modelBackends = modelBackends,
+                    supportsVision = supportsVision,
+                    supportsAudio = supportsAudio,
                 )
                 throw error
             }
@@ -112,9 +144,11 @@ class LiteRtEngineManager(context: Context, private val importer: ModelImporter)
                 contextTokens = conversation?.getTokenCount(),
                 contextLimitTokens = contextLimitTokens,
                 modelBackends = modelBackends,
+                supportsVision = supportsVision,
+                supportsAudio = supportsAudio,
             )
             try {
-                conversation!!.sendMessageAsync(prompt).collect { message ->
+                conversation!!.sendMessageAsync(attachmentStore.contentsFor(prompt, attachments)).collect { message ->
                     val text = message.toString()
                     if (text.isNotEmpty()) onChunk(text)
                 }
@@ -126,6 +160,8 @@ class LiteRtEngineManager(context: Context, private val importer: ModelImporter)
                     contextTokens = conversation?.getTokenCount(),
                     contextLimitTokens = contextLimitTokens,
                     modelBackends = modelBackends,
+                    supportsVision = supportsVision,
+                    supportsAudio = supportsAudio,
                 )
             } catch (error: CancellationException) {
                 val contextTokens = try {
@@ -147,6 +183,8 @@ class LiteRtEngineManager(context: Context, private val importer: ModelImporter)
                     contextTokens = contextTokens,
                     contextLimitTokens = contextLimitTokens,
                     modelBackends = modelBackends,
+                    supportsVision = supportsVision,
+                    supportsAudio = supportsAudio,
                 )
                 throw error
             } catch (error: Exception) {
@@ -172,6 +210,8 @@ class LiteRtEngineManager(context: Context, private val importer: ModelImporter)
                     contextTokens = contextTokens,
                     contextLimitTokens = contextLimitTokens,
                     modelBackends = modelBackends,
+                    supportsVision = supportsVision,
+                    supportsAudio = supportsAudio,
                 )
                 throw error
             }
@@ -232,11 +272,25 @@ class LiteRtEngineManager(context: Context, private val importer: ModelImporter)
                 contextLimitTokens = try {
                     ModelInfo.from(file.absolutePath).use { info ->
                         modelBackends = info.supportedBackends(Modality.TEXT).map { it.name }
+                        val modalities = info.inputModalities()
+                        supportsVision = modalities.vision
+                        supportsAudio = modalities.audio
+                        visionTokenBudget = if (modalities.vision) info.maxVisionTokenBudget().coerceAtLeast(0) else 0
                         info.maxContextTokens().takeIf { count -> count > 0 }
                     }
                 } catch (metadataError: Exception) {
                     contextMetadataError = metadataError.message ?: "No se pudo leer el límite de contexto."
                     modelBackends = emptyList()
+                    supportsVision = false
+                    supportsAudio = false
+                    visionTokenBudget = 0
+                    null
+                } catch (metadataError: LinkageError) {
+                    contextMetadataError = metadataError.message ?: "No se pudo leer el límite de contexto."
+                    modelBackends = emptyList()
+                    supportsVision = false
+                    supportsAudio = false
+                    visionTokenBudget = 0
                     null
                 }
                 backendDetail = if (failures.isEmpty()) {
@@ -257,6 +311,8 @@ class LiteRtEngineManager(context: Context, private val importer: ModelImporter)
                     detail = backendDetail,
                     contextLimitTokens = contextLimitTokens,
                     modelBackends = modelBackends,
+                    supportsVision = supportsVision,
+                    supportsAudio = supportsAudio,
                 )
                 return
             } catch (error: Exception) {
@@ -266,6 +322,13 @@ class LiteRtEngineManager(context: Context, private val importer: ModelImporter)
                     failures += "${backend.name} cleanup: ${closeError.message ?: "fallo al liberar recursos"}"
                 }
                 failures += "${backend.name}: ${error.message ?: "fallo de inicialización"}"
+            } catch (error: LinkageError) {
+                try {
+                    candidate.close()
+                } catch (closeError: LinkageError) {
+                    failures += "${backend.name} cleanup: ${closeError.message ?: "fallo al liberar recursos"}"
+                }
+                failures += "${backend.name}: ${error.message ?: "fallo al cargar la biblioteca nativa"}"
             }
         }
         val detail = failures.joinToString("\n")
@@ -303,6 +366,9 @@ class LiteRtEngineManager(context: Context, private val importer: ModelImporter)
                 contextLimitTokens = null
                 contextMetadataError = null
                 modelBackends = emptyList()
+                supportsVision = false
+                supportsAudio = false
+                visionTokenBudget = 0
                 backendDetail = null
                 mutableState.value = EngineState()
             }
@@ -321,6 +387,7 @@ class LiteRtEngineManager(context: Context, private val importer: ModelImporter)
         messages: List<ChatMessage>,
         prompt: String,
         settings: AppSettings,
+        inputTokenReserve: Int,
     ): Conversation {
         val instruction = systemInstruction(settings)
         val messageCap = if (contextLimitTokens == null) MAX_CONTEXT_MESSAGES_WHEN_UNKNOWN else Int.MAX_VALUE
@@ -331,6 +398,7 @@ class LiteRtEngineManager(context: Context, private val importer: ModelImporter)
             maxOutputTokens = settings.maxOutputTokens,
             limit = contextLimitTokens,
             messageCap = messageCap,
+            inputTokenReserve = inputTokenReserve,
         )
         while (true) {
             val candidate = engine?.createConversation(
@@ -347,7 +415,7 @@ class LiteRtEngineManager(context: Context, private val importer: ModelImporter)
                 ),
             ) ?: error("No se pudo crear una conversación LiteRT-LM.")
             val inputTokenCount = try {
-                candidate.getTokenCount() + estimatedTokens(prompt)
+                candidate.getTokenCount() + estimatedTokens(prompt) + inputTokenReserve
             } catch (error: Exception) {
                 candidate.close()
                 throw error
@@ -371,17 +439,19 @@ class LiteRtEngineManager(context: Context, private val importer: ModelImporter)
         maxOutputTokens: Int,
         limit: Int?,
         messageCap: Int,
+        inputTokenReserve: Int,
     ): List<ChatMessage> {
         val capped = messages.takeLast(messageCap)
         if (limit == null) return capped
         val availableBytes = (
             limit.toLong() - maxOutputTokens - estimatedTokens(prompt) -
-                estimatedTokens(systemText) - CONTEXT_RESERVE_TOKENS
+                estimatedTokens(systemText) - CONTEXT_RESERVE_TOKENS - inputTokenReserve
             ).coerceAtLeast(0)
         var usedBytes = 0L
         val selected = mutableListOf<ChatMessage>()
         for (message in capped.asReversed()) {
-            val cost = message.text.toByteArray(StandardCharsets.UTF_8).size.toLong() + 8
+            val cost = message.text.toByteArray(StandardCharsets.UTF_8).size.toLong() +
+                message.attachments.sumOf(ChatAttachment::sizeBytes) + 8
             if (usedBytes + cost > availableBytes) break
             selected += message
             usedBytes += cost
@@ -394,7 +464,13 @@ class LiteRtEngineManager(context: Context, private val importer: ModelImporter)
     private fun toRuntimeMessages(messages: List<ChatMessage>): List<Message> =
         messages.mapNotNull { item ->
             when (item.role) {
-                "user" -> if (item.text.isNotBlank()) Message.user(item.text) else null
+                "user" -> if (item.text.isNotBlank() || item.attachments.isNotEmpty()) {
+                    if (item.attachments.any(ChatAttachment::isImage) && !supportsVision) {
+                        Message.user(item.text)
+                    } else {
+                        attachmentStore.toRuntimeMessage(item)
+                    }
+                } else null
                 "assistant" -> if (item.text.isNotBlank()) Message.model(item.text) else null
                 else -> null
             }
@@ -417,5 +493,6 @@ class LiteRtEngineManager(context: Context, private val importer: ModelImporter)
     private companion object {
         const val MAX_CONTEXT_MESSAGES_WHEN_UNKNOWN = 40
         const val CONTEXT_RESERVE_TOKENS = 64
+        const val DEFAULT_IMAGE_TOKEN_RESERVE = 512
     }
 }

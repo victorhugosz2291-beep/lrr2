@@ -1,6 +1,7 @@
 package com.victorhugosz.lrr
 
 import android.app.Application
+import com.victorhugosz.lrr.chat.ChatAttachmentStore
 import com.victorhugosz.lrr.engine.LiteRtEngineManager
 import com.victorhugosz.lrr.models.ModelImporter
 import com.victorhugosz.lrr.storage.LocalStore
@@ -24,5 +25,6 @@ class AppContainer(application: Application) {
     val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val store = LocalStore(application)
     val modelImporter = ModelImporter(application)
-    val engineManager = LiteRtEngineManager(application, modelImporter)
+    val attachmentStore = ChatAttachmentStore(application)
+    val engineManager = LiteRtEngineManager(application, modelImporter, attachmentStore)
 }
