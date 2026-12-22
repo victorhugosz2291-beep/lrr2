@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.expandVertically
@@ -102,6 +103,12 @@ fun ChatScreen(
     var voiceMessage by remember { mutableStateOf<String?>(null) }
     var transcript by remember { mutableStateOf<String?>(null) }
     var isListening by remember { mutableStateOf(false) }
+    var speechOutputReady by remember { mutableStateOf(false) }
+    val textToSpeech = remember(context) {
+        TextToSpeech(context.applicationContext) { result ->
+            speechOutputReady = result == TextToSpeech.SUCCESS
+        }
+    }
     val speechRecognizer = remember(context) {
         if (
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
@@ -166,6 +173,34 @@ fun ChatScreen(
                     SpeechRecognizer.ERROR_NO_MATCH -> "No se reconoció voz. Inténtalo de nuevo."
                     SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Falta permiso para usar el micrófono."
                     else -> "El dictado local falló (código $error)."
+                }
+            }
+            androidx.compose.runtime.DisposableEffect(textToSpeech) {
+                onDispose {
+                    textToSpeech.stop()
+                    textToSpeech.shutdown()
+                }
+            }
+
+            fun speakResponse(text: String, messageId: String) {
+                val language = Locale.getDefault()
+                if (!speechOutputReady) {
+                    voiceMessage = "El motor de voz local todavía no está listo. Comprueba los servicios de texto a voz del dispositivo."
+                    return
+                }
+                val localVoice = textToSpeech.voices
+                    ?.filter { voice -> !voice.isNetworkConnectionRequired }
+                    ?.firstOrNull { voice -> voice.locale.language == language.language }
+                if (localVoice == null) {
+                    voiceMessage = "No hay una voz offline instalada para ${language.displayLanguage}. Instala un paquete local de texto a voz."
+                    return
+                }
+                textToSpeech.voice = localVoice
+                val result = textToSpeech.speak(text, TextToSpeech.QUEUE_FLUSH, null, "lrr-$messageId")
+                if (result == TextToSpeech.ERROR) {
+                    voiceMessage = "No se pudo reproducir la respuesta con la voz local."
+                } else {
+                    voiceMessage = "Reproduciendo con voz offline."
                 }
             }
             override fun onResults(results: Bundle?) {
@@ -258,6 +293,7 @@ fun ChatScreen(
                             isGenerating = isGenerating && isLastAssistant,
                             showRetry = isLastAssistant && !isGenerating,
                             onCopy = { clipboard.setText(AnnotatedString(content)) },
+                            onSpeak = { speakResponse(content, message.id) },
                             onRetry = onRetry,
                         )
                     }
@@ -564,6 +600,7 @@ private fun MessageRow(
     isGenerating: Boolean,
     showRetry: Boolean,
     onCopy: () -> Unit,
+    onSpeak: () -> Unit,
     onRetry: () -> Unit,
 ) {
     val isUser = message.role == "user"
@@ -619,8 +656,9 @@ private fun MessageRow(
                 MarkdownText(content)
             }
             if (content.isNotEmpty() || showRetry) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 5.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.padding(top = 5.dp)) {
                     if (content.isNotEmpty()) TextButton(onClick = onCopy) { Text("Copiar") }
+                    if (content.isNotEmpty() && !isGenerating) TextButton(onClick = onSpeak) { Text("Leer") }
                     if (showRetry) TextButton(onClick = onRetry) { Text("Reintentar") }
                 }
             }
