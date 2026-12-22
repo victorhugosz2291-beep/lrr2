@@ -25,9 +25,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -219,6 +221,8 @@ fun ChatScreen(
             EmptyConversation(
                 modelName = selectedModel?.displayName,
                 ready = engine.status == EngineState.Status.READY,
+                status = engine.status,
+                error = engine.detail,
                 onSuggestion = { suggestion ->
                     if (selectedModel != null && !isBusy) onSend(suggestion, emptyList())
                 },
@@ -324,7 +328,10 @@ fun ChatScreen(
                 )
                 if (pendingAttachments.isNotEmpty()) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 5.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(top = 5.dp),
                         horizontalArrangement = Arrangement.spacedBy(7.dp),
                     ) {
                         pendingAttachments.forEach { attachment ->
@@ -468,6 +475,8 @@ private fun EngineStatusLine(
 private fun ColumnScope.EmptyConversation(
     modelName: String?,
     ready: Boolean,
+    status: EngineState.Status,
+    error: String?,
     onSuggestion: (String) -> Unit,
     onLoadModel: () -> Unit,
 ) {
@@ -502,12 +511,17 @@ private fun ColumnScope.EmptyConversation(
             text = when {
                 modelName == null -> "Importa un modelo LiteRT-LM desde la sección Modelos para comenzar."
                 ready -> "Conversación privada, ejecutada localmente con $modelName."
+                status == EngineState.Status.LOADING -> "El runtime está inicializando $modelName. El tiempo depende del tamaño del modelo y del dispositivo."
+                status == EngineState.Status.ERROR -> error ?: "El runtime no pudo iniciar el modelo."
                 else -> "Tu modelo se ejecutará localmente. Cárgalo para iniciar."
             },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (modelName != null && !ready) {
+        if (
+            modelName != null &&
+            (status == EngineState.Status.EMPTY || status == EngineState.Status.ERROR)
+        ) {
             Spacer(Modifier.height(13.dp))
             Button(onClick = onLoadModel) { Text("Cargar modelo") }
         }

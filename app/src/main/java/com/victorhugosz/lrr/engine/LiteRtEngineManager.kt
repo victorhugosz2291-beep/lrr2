@@ -256,13 +256,21 @@ class LiteRtEngineManager(
         }
         val failures = mutableListOf<String>()
         for (backend in backends) {
-            val candidate = Engine(
-                EngineConfig(
-                    modelPath = file.absolutePath,
-                    backend = backend,
-                    cacheDir = cacheDirectory.absolutePath,
-                ),
-            )
+            val candidate = try {
+                Engine(
+                    EngineConfig(
+                        modelPath = file.absolutePath,
+                        backend = backend,
+                        cacheDir = cacheDirectory.absolutePath,
+                    ),
+                )
+            } catch (error: Exception) {
+                failures += "${backend.name}: ${error.message ?: "no se pudo crear el motor"}"
+                continue
+            } catch (error: LinkageError) {
+                failures += "${backend.name}: ${error.message ?: "no se pudo cargar la biblioteca nativa"}"
+                continue
+            }
             try {
                 candidate.initialize()
                 engine = candidate

@@ -177,7 +177,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         data.copy(
                             chats = data.chats.map { saved ->
                                 if (saved.id != chat.id) saved else saved.copy(
-                                    title = if (saved.messages.isEmpty()) prompt.take(MAX_TITLE_LENGTH) else saved.title,
+                                    title = if (saved.messages.isEmpty()) {
+                                        prompt.ifBlank { "Archivos adjuntos" }.take(MAX_TITLE_LENGTH)
+                                    } else saved.title,
                                     updatedAt = System.currentTimeMillis(),
                                     messages = saved.messages + userMessage + assistantMessage,
                                 )
